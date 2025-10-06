@@ -1,19 +1,36 @@
 -- ============================================================================
--- CIRCLES iOS APP - RPC FUNCTIONS
+-- FIX RPC FUNCTIONS - DROP AND RECREATE
 -- ============================================================================
--- This migration creates PostgreSQL RPC functions that match the exact
--- operations called by the Swift iOS app (CirclesService.swift).
---
--- All functions use SECURITY INVOKER to respect RLS policies.
--- Permissions are validated using auth.uid().
+-- This migration drops existing RPC functions before recreating them
+-- to fix parameter name conflicts
 -- ============================================================================
 
+-- Drop all existing RPC functions that have conflicts
+DROP FUNCTION IF EXISTS rpc_create_circle(text, text);
+DROP FUNCTION IF EXISTS rpc_add_member(uuid, uuid, text);
+DROP FUNCTION IF EXISTS rpc_create_post(text, text);
+DROP FUNCTION IF EXISTS rpc_share_post_to_circle(uuid, uuid);
+DROP FUNCTION IF EXISTS rpc_get_user_circles();
+DROP FUNCTION IF EXISTS rpc_get_feed(integer, integer);
+DROP FUNCTION IF EXISTS rpc_remove_member(uuid, uuid);
+DROP FUNCTION IF EXISTS rpc_leave_circle(uuid);
+DROP FUNCTION IF EXISTS rpc_get_circle_details(uuid);
+DROP FUNCTION IF EXISTS rpc_unshare_post_from_circle(uuid, uuid);
+
+-- Also drop any functions that might not exist yet but could conflict
+DROP FUNCTION IF EXISTS rpc_list_contacts(integer, integer, text);
+DROP FUNCTION IF EXISTS rpc_list_circles();
+DROP FUNCTION IF EXISTS rpc_update_circle(uuid, text, text);
+DROP FUNCTION IF EXISTS rpc_delete_circle(uuid);
+DROP FUNCTION IF EXISTS rpc_list_circle_members(uuid);
+DROP FUNCTION IF EXISTS rpc_add_member_to_circle(uuid, uuid, text);
+DROP FUNCTION IF EXISTS rpc_add_members_to_circle(uuid, uuid[], text);
+DROP FUNCTION IF EXISTS rpc_remove_member_from_circle(uuid, uuid);
+DROP FUNCTION IF EXISTS rpc_get_circle_with_members(uuid);
+
+-- Now recreate all functions with consistent naming convention
 -- ============================================================================
 -- FUNCTION: rpc_list_contacts
--- ============================================================================
--- Matches: CirclesService.listContacts(limit:offset:search:)
--- Lists users (contacts) with pagination and optional search filter
--- Excludes the current user from results
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_list_contacts(
@@ -52,9 +69,6 @@ COMMENT ON FUNCTION rpc_list_contacts IS
 
 -- ============================================================================
 -- FUNCTION: rpc_list_circles
--- ============================================================================
--- Matches: CirclesService.listCircles()
--- Returns circles owned by the current user with member counts
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_list_circles()
@@ -99,9 +113,6 @@ COMMENT ON FUNCTION rpc_list_circles IS
 
 -- ============================================================================
 -- FUNCTION: rpc_create_circle
--- ============================================================================
--- Matches: CirclesService.createCircle(name:)
--- Creates a new circle owned by the current user
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_create_circle(
@@ -152,9 +163,6 @@ COMMENT ON FUNCTION rpc_create_circle IS
 
 -- ============================================================================
 -- FUNCTION: rpc_update_circle
--- ============================================================================
--- Matches: CirclesService.updateCircle(id:name:)
--- Updates a circle's name (only owner can update)
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_update_circle(
@@ -220,9 +228,6 @@ COMMENT ON FUNCTION rpc_update_circle IS
 -- ============================================================================
 -- FUNCTION: rpc_delete_circle
 -- ============================================================================
--- Matches: CirclesService.deleteCircle(id:)
--- Deletes a circle (only owner can delete)
--- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_delete_circle(
     p_circle_id UUID
@@ -256,9 +261,6 @@ COMMENT ON FUNCTION rpc_delete_circle IS
 
 -- ============================================================================
 -- FUNCTION: rpc_list_circle_members
--- ============================================================================
--- Matches: CirclesService.listMembers(circleID:)
--- Returns all members of a circle (owner or members can view)
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_list_circle_members(
@@ -302,9 +304,6 @@ COMMENT ON FUNCTION rpc_list_circle_members IS
 
 -- ============================================================================
 -- FUNCTION: rpc_add_member_to_circle
--- ============================================================================
--- Matches: CirclesService.addMembership(circleID:contactID:)
--- Adds a single member to a circle (only owner can add)
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_add_member_to_circle(
@@ -361,9 +360,6 @@ COMMENT ON FUNCTION rpc_add_member_to_circle IS
 
 -- ============================================================================
 -- FUNCTION: rpc_add_members_to_circle
--- ============================================================================
--- Matches: CirclesService.addMemberships(circleID:contactIDs:)
--- Adds multiple members to a circle in batch (only owner can add)
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_add_members_to_circle(
@@ -440,9 +436,6 @@ COMMENT ON FUNCTION rpc_add_members_to_circle IS
 -- ============================================================================
 -- FUNCTION: rpc_remove_member_from_circle
 -- ============================================================================
--- Matches: CirclesService.removeMembership(circleID:contactID:)
--- Removes a member from a circle (owner can remove, or user can remove themselves)
--- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_remove_member_from_circle(
     p_circle_id UUID,
@@ -486,8 +479,6 @@ COMMENT ON FUNCTION rpc_remove_member_from_circle IS
 
 -- ============================================================================
 -- FUNCTION: rpc_get_circle_with_members
--- ============================================================================
--- Additional helper function to get circle details with member list
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION rpc_get_circle_with_members(
@@ -561,67 +552,3 @@ GRANT EXECUTE ON FUNCTION rpc_add_member_to_circle TO authenticated;
 GRANT EXECUTE ON FUNCTION rpc_add_members_to_circle TO authenticated;
 GRANT EXECUTE ON FUNCTION rpc_remove_member_from_circle TO authenticated;
 GRANT EXECUTE ON FUNCTION rpc_get_circle_with_members TO authenticated;
-
--- ============================================================================
--- EXAMPLE USAGE (COMMENTED OUT - FOR REFERENCE)
--- ============================================================================
-
-/*
--- Example 1: List contacts with search
-SELECT * FROM rpc_list_contacts(36, 0, 'john');
-
--- Example 2: List all circles for current user
-SELECT * FROM rpc_list_circles();
-
--- Example 3: Create a new circle
-SELECT * FROM rpc_create_circle('Family', 'My close family members');
-
--- Example 4: Update a circle
-SELECT * FROM rpc_update_circle(
-    '12345678-1234-1234-1234-123456789012'::uuid,
-    'Close Family',
-    'Updated description'
-);
-
--- Example 5: Add a single member to a circle
-SELECT * FROM rpc_add_member_to_circle(
-    '12345678-1234-1234-1234-123456789012'::uuid,
-    '87654321-4321-4321-4321-210987654321'::uuid
-);
-
--- Example 6: Add multiple members to a circle
-SELECT * FROM rpc_add_members_to_circle(
-    '12345678-1234-1234-1234-123456789012'::uuid,
-    ARRAY[
-        '87654321-4321-4321-4321-210987654321'::uuid,
-        '11111111-1111-1111-1111-111111111111'::uuid,
-        '22222222-2222-2222-2222-222222222222'::uuid
-    ]::uuid[]
-);
-
--- Example 7: List members of a circle
-SELECT * FROM rpc_list_circle_members('12345678-1234-1234-1234-123456789012'::uuid);
-
--- Example 8: Remove a member from a circle
-SELECT * FROM rpc_remove_member_from_circle(
-    '12345678-1234-1234-1234-123456789012'::uuid,
-    '87654321-4321-4321-4321-210987654321'::uuid
-);
-
--- Example 9: Delete a circle
-SELECT * FROM rpc_delete_circle('12345678-1234-1234-1234-123456789012'::uuid);
-
--- Example 10: Get circle with members (detailed view)
-SELECT * FROM rpc_get_circle_with_members('12345678-1234-1234-1234-123456789012'::uuid);
-
--- Example 11: Test error handling - try to create circle without auth
--- This should fail with 'Authentication required'
-SELECT * FROM rpc_create_circle('Test Circle');
-
--- Example 12: Test duplicate prevention
--- First create a circle
-SELECT * FROM rpc_create_circle('My Circle');
--- Try to create another with the same name (should fail)
-SELECT * FROM rpc_create_circle('My Circle');
-*/
-
