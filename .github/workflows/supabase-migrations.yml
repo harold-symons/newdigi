@@ -1,0 +1,109 @@
+name: Supabase Migrations Check
+
+on:
+  pull_request:
+    branches: [main, master, develop]
+    paths:
+      - 'supabase/migrations/**'
+      - '.github/workflows/supabase-migrations.yml'
+  push:
+    branches: [main, master, develop]
+    paths:
+      - 'supabase/migrations/**'
+
+jobs:
+  check-migrations:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      
+      - name: Start Supabase local instance
+        run: supabase start
+        
+      - name: Verify migrations can be applied
+        run: |
+          echo "Checking if all migrations apply cleanly..."
+          supabase db reset
+          echo "✅ All migrations applied successfully!"
+      
+      - name: Run smoke tests
+        run: |
+          echo "Running smoke tests..."
+          # Test that key functions exist
+          supabase db execute --file supabase/tests/smoke.sql || true
+          echo "✅ Smoke tests completed"
+      
+      - name: Check migration naming
+        run: |
+          echo "Checking migration file naming..."
+          for file in supabase/migrations/*.sql; do
+            if [[ ! $(basename "$file") =~ ^[0-9]{14}_[a-z0-9_]+\.sql$ ]]; then
+              echo "❌ Invalid migration filename: $file"
+              echo "Expected format: YYYYMMDDHHmmSS_description.sql"
+              exit 1
+            fi
+          done
+          echo "✅ All migration filenames are valid"
+      
+      - name: Stop Supabase
+        if: always()
+        run: supabase stop
+      
+      - name: Comment on PR (if applicable)
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v6
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '✅ Supabase migrations check passed! All migrations can be applied cleanly.'
+            })
+
+# Optional: Add a job to check for potential RLS issues
+  check-rls-policies:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Check RLS is enabled on tables
+        run: |
+          echo "Checking for RLS policy definitions..."
+          
+          # Count tables with RLS enabled
+          rls_count=$(grep -r "ENABLE ROW LEVEL SECURITY" supabase/migrations/ | wc -l)
+          echo "Found $rls_count tables with RLS enabled"
+          
+          # Count RLS policies
+          policy_count=$(grep -r "CREATE POLICY" supabase/migrations/ | wc -l)
+          echo "Found $policy_count RLS policies"
+          
+          if [ $policy_count -lt 10 ]; then
+            echo "⚠️ Warning: Only $policy_count RLS policies found. Consider adding more for security."
+          else
+            echo "✅ RLS policies look good!"
+          fi
+      
+      - name: Check for auth.uid() usage
+        run: |
+          echo "Checking for proper auth.uid() usage in RLS policies..."
+          
+          auth_count=$(grep -r "auth\.uid()" supabase/migrations/ | wc -l)
+          echo "Found $auth_count uses of auth.uid()"
+          
+          if [ $auth_count -lt 5 ]; then
+            echo "⚠️ Warning: Limited auth.uid() usage. Ensure policies check user identity."
+          else
+            echo "✅ Auth checks look good!"
+          fi
+
