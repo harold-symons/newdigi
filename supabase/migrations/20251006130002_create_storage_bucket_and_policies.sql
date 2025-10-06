@@ -123,15 +123,14 @@ COMMENT ON FUNCTION get_post_media_url IS
 GRANT EXECUTE ON FUNCTION get_post_media_url TO authenticated;
 
 -- ============================================================================
--- Storage Organization Guidelines (Comment)
+-- Storage Organization Guidelines
 -- ============================================================================
-
-COMMENT ON SCHEMA storage IS 
-E'Storage bucket organization for post-media:
-- Structure: post-media/{user_id}/{filename}
-- Example: post-media/550e8400-e29b-41d4-a716-446655440000/photo-2025-10-06.jpg
-- Policies ensure users can only write to their own folder
-- All files are publicly readable via URL
-- Supported formats: .jpg, .jpeg, .png, .gif, .mp4, .mov, .webp
-- Max file size: 50MB (configure in Supabase dashboard if needed)';
+-- post-media bucket organization:
+--   Structure: post-media/{user_id}/{filename}
+--   Example: post-media/550e8400-e29b-41d4-a716-446655440000/photo-2025-10-06.jpg
+--   Policies ensure users can only write to their own folder
+--   All files are publicly readable via URL
+--   Supported formats: .jpg, .jpeg, .png, .gif, .mp4, .mov, .webp
+--   Max file size: 50MB (configure in Supabase dashboard if needed)
+-- ============================================================================
 
