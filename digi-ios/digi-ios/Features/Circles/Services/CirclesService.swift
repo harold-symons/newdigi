@@ -44,6 +44,20 @@ enum CirclesError: LocalizedError {
     }
 }
 
+// MARK: - Batch Result Model
+
+private struct BatchAddResult: Decodable {
+    let addedCount: Int
+    let skippedCount: Int
+    let errors: [String]
+    
+    enum CodingKeys: String, CodingKey {
+        case addedCount = "added_count"
+        case skippedCount = "skipped_count"
+        case errors
+    }
+}
+
 // MARK: - Service Implementation
 
 final class CirclesService: CirclesServing {
@@ -99,20 +113,6 @@ final class CirclesService: CirclesServing {
         
         let (data, _) = try await perform(request: request)
         return try decoder.decode(T.self, from: data)
-    }
-    
-    // MARK: - Batch Result Model
-    
-    private struct BatchAddResult: Decodable {
-        let addedCount: Int
-        let skippedCount: Int
-        let errors: [String]
-        
-        enum CodingKeys: String, CodingKey {
-            case addedCount = "added_count"
-            case skippedCount = "skipped_count"
-            case errors
-        }
     }
     
     // MARK: - Contacts
@@ -173,7 +173,7 @@ final class CirclesService: CirclesServing {
             "rpc_create_circle",
             parameters: [
                 "p_name": name,
-                "p_description": nil as String?
+                "p_description": NSNull()
             ],
             accessToken: session.accessToken
         )
@@ -189,7 +189,7 @@ final class CirclesService: CirclesServing {
             parameters: [
                 "p_circle_id": id.uuidString,
                 "p_name": name,
-                "p_description": nil as String?
+                "p_description": NSNull()
             ],
             accessToken: session.accessToken
         )
@@ -262,34 +262,6 @@ final class CirclesService: CirclesServing {
     }
 
     // MARK: - Helper Methods
-
-    private func currentUserID() -> UUID? {
-        if let uuid = SessionManager.shared.currentSession?.userUUID {
-            return uuid
-        }
-
-        guard let token = SessionManager.shared.currentSession?.accessToken else { return nil }
-        let segments = token.split(separator: ".")
-        guard segments.count >= 2 else { return nil }
-
-        var payload = String(segments[1])
-        payload = payload.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        let padding = payload.count % 4
-        if padding > 0 {
-            payload += String(repeating: "=", count: 4 - padding)
-        }
-
-        guard let data = Data(base64Encoded: payload),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-
-        if let subject = json["sub"] as? String ?? json["user_id"] as? String {
-            return UUID(uuidString: subject)
-        }
-
-        return nil
-    }
 
     private func makeRequest(url: URL, method: String, accessToken: String? = nil) -> URLRequest {
         var request = URLRequest(url: url)
