@@ -1,0 +1,11 @@
+This is a social media app using Supabase for backend and database.
+   Tech stack:
+   - Frontend: [Your frontend framework]
+   - Backend: Supabase
+   - Database: PostgreSQL (via Supabase)
+   - Authentication: Supabase Auth
+   
+   When writing code:
+   - Use Supabase client from lib/supabase.js
+   - Follow Supabase best practices
+   - Use Row Level Security (RLS) for data protection
