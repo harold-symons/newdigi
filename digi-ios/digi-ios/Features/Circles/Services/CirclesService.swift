@@ -86,25 +86,56 @@ final class CirclesService: CirclesServing {
         return decoder
     }
 
+    // MARK: - RPC Helper Method
+    
+    private func callRPC<T: Decodable>(
+        _ functionName: String,
+        parameters: [String: Any] = [:],
+        accessToken: String? = nil
+    ) async throws -> T {
+        let url = baseURL.appendingPathComponent("rest/v1/rpc/\(functionName)")
+        var request = makeRequest(url: url, method: "POST", accessToken: accessToken)
+        request.httpBody = try JSONSerialization.data(withJSONObject: parameters)
+        
+        let (data, _) = try await perform(request: request)
+        return try decoder.decode(T.self, from: data)
+    }
+    
+    // MARK: - Batch Result Model
+    
+    private struct BatchAddResult: Decodable {
+        let addedCount: Int
+        let skippedCount: Int
+        let errors: [String]
+        
+        enum CodingKeys: String, CodingKey {
+            case addedCount = "added_count"
+            case skippedCount = "skipped_count"
+            case errors
+        }
+    }
+    
     // MARK: - Contacts
 
     func listContacts(limit: Int = 36, offset: Int = 0, search: String? = nil) async throws -> [Contact] {
-        var urlString = "rest/v1/users?select=*&limit=\(limit)&offset=\(offset)&order=created_at.desc"
-        if let search = search, !search.isEmpty {
-            urlString += "&name=ilike.*\(search)*"
+        guard let session = SessionManager.shared.currentSession else {
+            throw CirclesError.unauthorized
         }
-        if let userID = currentUserID() {
-            urlString += "&id=neq.\(userID.uuidString)"
+        
+        var params: [String: Any] = [
+            "p_limit": limit,
+            "p_offset": offset
+        ]
+        
+        if let search = search {
+            params["p_search"] = search
         }
-
-        guard let url = URL(string: urlString, relativeTo: baseURL) else {
-            throw CirclesError.invalidResponse
-        }
-
-        let accessToken = SessionManager.shared.currentSession?.accessToken
-        let request = makeRequest(url: url, method: "GET", accessToken: accessToken)
-        let (data, _) = try await perform(request: request)
-        return try decoder.decode([Contact].self, from: data)
+        
+        return try await callRPC(
+            "rpc_list_contacts",
+            parameters: params,
+            accessToken: session.accessToken
+        )
     }
 
     func createContact(name: String, avatarURL: String? = nil) async throws -> Contact {
@@ -125,61 +156,55 @@ final class CirclesService: CirclesServing {
         guard let session = SessionManager.shared.currentSession else {
             throw CirclesError.unauthorized
         }
-
-        let url = baseURL.appendingPathComponent("rest/v1/circles?select=id,owner_id,name,description,created_at,updated_at,circle_memberships(count)&order=created_at.desc")
-        let request = makeRequest(url: url, method: "GET", accessToken: session.accessToken)
-        let (data, _) = try await perform(request: request)
-        return try decoder.decode([Circle].self, from: data)
+        
+        return try await callRPC(
+            "rpc_list_circles",
+            parameters: [:],
+            accessToken: session.accessToken
+        )
     }
 
     func createCircle(name: String) async throws -> Circle {
         guard let session = SessionManager.shared.currentSession else {
             throw CirclesError.unauthorized
         }
-
-        guard let ownerID = currentUserID() else {
-            throw CirclesError.server(message: "Missing authenticated user. Please sign in again.")
-        }
-
-        let url = baseURL.appendingPathComponent("rest/v1/circles")
-        var request = makeRequest(url: url, method: "POST", accessToken: session.accessToken)
-        request.addValue("return=representation", forHTTPHeaderField: "Prefer")
-
-        let body: [String: Any] = [
-            "name": name,
-            "owner_id": ownerID.uuidString
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, _) = try await perform(request: request)
-        let circles = try decoder.decode([Circle].self, from: data)
-        guard let circle = circles.first else {
-            throw CirclesError.invalidResponse
-        }
-        return circle
+        
+        return try await callRPC(
+            "rpc_create_circle",
+            parameters: [
+                "p_name": name,
+                "p_description": nil as String?
+            ],
+            accessToken: session.accessToken
+        )
     }
 
     func updateCircle(id: UUID, name: String) async throws {
         guard let session = SessionManager.shared.currentSession else {
             throw CirclesError.unauthorized
         }
-
-        let url = baseURL.appendingPathComponent("rest/v1/circles?id=eq.\(id.uuidString)")
-        var request = makeRequest(url: url, method: "PATCH", accessToken: session.accessToken)
-
-        let body: [String: Any] = ["name": name]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        _ = try await perform(request: request)
+        
+        let _: Circle = try await callRPC(
+            "rpc_update_circle",
+            parameters: [
+                "p_circle_id": id.uuidString,
+                "p_name": name,
+                "p_description": nil as String?
+            ],
+            accessToken: session.accessToken
+        )
     }
 
     func deleteCircle(id: UUID) async throws {
         guard let session = SessionManager.shared.currentSession else {
             throw CirclesError.unauthorized
         }
-
-        let url = baseURL.appendingPathComponent("rest/v1/circles?id=eq.\(id.uuidString)")
-        let request = makeRequest(url: url, method: "DELETE", accessToken: session.accessToken)
-        _ = try await perform(request: request)
+        
+        let _: Bool = try await callRPC(
+            "rpc_delete_circle",
+            parameters: ["p_circle_id": id.uuidString],
+            accessToken: session.accessToken
+        )
     }
 
     // MARK: - Memberships
@@ -188,12 +213,12 @@ final class CirclesService: CirclesServing {
         guard let session = SessionManager.shared.currentSession else {
             throw CirclesError.unauthorized
         }
-
-        let url = baseURL.appendingPathComponent("rest/v1/circle_memberships?select=users(*)&circle_id=eq.\(circleID.uuidString)")
-        let request = makeRequest(url: url, method: "GET", accessToken: session.accessToken)
-        let (data, _) = try await perform(request: request)
-        let memberships = try decoder.decode([CircleMembershipUserResponse].self, from: data)
-        return memberships.compactMap { $0.user }
+        
+        return try await callRPC(
+            "rpc_list_circle_members",
+            parameters: ["p_circle_id": circleID.uuidString],
+            accessToken: session.accessToken
+        )
     }
 
     func addMembership(circleID: UUID, contactID: UUID) async throws {
@@ -204,44 +229,39 @@ final class CirclesService: CirclesServing {
         guard let session = SessionManager.shared.currentSession else {
             throw CirclesError.unauthorized
         }
-
-        let url = baseURL.appendingPathComponent("rest/v1/circle_memberships")
-        var request = makeRequest(url: url, method: "POST", accessToken: session.accessToken)
-
-        let addedBy = currentUserID()?.uuidString
-        let memberships = contactIDs.map { contactID -> [String: Any] in
-            var membership: [String: Any] = [
-                "circle_id": circleID.uuidString,
-                "user_id": contactID.uuidString
-            ]
-            if let addedBy {
-                membership["added_by"] = addedBy
-            }
-            return membership
+        
+        let result: [BatchAddResult] = try await callRPC(
+            "rpc_add_members_to_circle",
+            parameters: [
+                "p_circle_id": circleID.uuidString,
+                "p_user_ids": contactIDs.map { $0.uuidString },
+                "p_role": "member"
+            ],
+            accessToken: session.accessToken
+        )
+        
+        // Log any errors but don't throw (partial success is ok)
+        if let first = result.first, !first.errors.isEmpty {
+            print("⚠️ Some members failed to add: \(first.errors)")
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: memberships)
-        _ = try await perform(request: request)
     }
 
     func removeMembership(circleID: UUID, contactID: UUID) async throws {
         guard let session = SessionManager.shared.currentSession else {
             throw CirclesError.unauthorized
         }
-
-        let url = baseURL.appendingPathComponent("rest/v1/circle_memberships?circle_id=eq.\(circleID.uuidString)&user_id=eq.\(contactID.uuidString)")
-        let request = makeRequest(url: url, method: "DELETE", accessToken: session.accessToken)
-        _ = try await perform(request: request)
+        
+        let _: Bool = try await callRPC(
+            "rpc_remove_member_from_circle",
+            parameters: [
+                "p_circle_id": circleID.uuidString,
+                "p_user_id": contactID.uuidString
+            ],
+            accessToken: session.accessToken
+        )
     }
 
     // MARK: - Helper Methods
-
-    private struct CircleMembershipUserResponse: Decodable {
-        let user: Contact?
-
-        enum CodingKeys: String, CodingKey {
-            case user = "users"
-        }
-    }
 
     private func currentUserID() -> UUID? {
         if let uuid = SessionManager.shared.currentSession?.userUUID {
