@@ -73,3 +73,4 @@ SupabaseConfig.plist
 node_modules/
 
 
+*.DS_Store
