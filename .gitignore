@@ -62,5 +62,14 @@ fastlane/screenshots/**/*.png
 fastlane/test_output
 
 .env.local
+.env
+*.local
+
+# Supabase
+SupabaseConfig.plist
+.supabase/
+
+# Node
+node_modules/
 
 
